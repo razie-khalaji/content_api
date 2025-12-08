@@ -14,7 +14,7 @@ class PostService:
         self.cache_key = "posts:list"
 
     async def index(self, db: AsyncSession):
-        cached_data = redis_client.get(self.cache_key)
+        cached_data = await redis_client.get(self.cache_key)
 
         if cached_data:
             return json.loads(cached_data)
@@ -22,7 +22,7 @@ class PostService:
         posts = await self.repo.get_all(db)
 
         serialized = [post.as_dict() for post in posts]
-        redis_client.set(self.cache_key, json.dumps(serialized), ex=60)
+        await redis_client.set(self.cache_key, json.dumps(serialized), ex=60)
 
         return posts
 
@@ -36,7 +36,7 @@ class PostService:
         post = Post(**data.dict())
         new_post = await self.repo.create(db, post)
 
-        redis_client.delete(self.cache_key)
+        await redis_client.delete(self.cache_key)
         return new_post
 
     async def update(self, post_id: int, data: PostSchema, db: AsyncSession):
@@ -49,7 +49,7 @@ class PostService:
 
         await self.repo.update(db)
 
-        redis_client.delete(self.cache_key)
+        await redis_client.delete(self.cache_key)
         return {"message": "Post updated"}
 
     async def delete(self, post_id: int, db: AsyncSession):
@@ -59,5 +59,5 @@ class PostService:
 
         await self.repo.delete(db, post)
 
-        redis_client.delete(self.cache_key)
+        await redis_client.delete(self.cache_key)
         return {"message": "Post deleted"}

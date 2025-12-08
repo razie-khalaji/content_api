@@ -1,11 +1,6 @@
-import sys
-import os
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from app.models import user, post, comment, notification
-
-import pika
 import json
 import asyncio
+import aio_pika
 from app.core.config import get_settings
 from app.database import AsyncSessionLocal
 from app.services.notification_service import NotificationService
@@ -14,11 +9,11 @@ settings = get_settings()
 service = NotificationService()
 
 
-def callback(ch, method, properties, body):
-    data = json.loads(body)
-    print(" [x] Received →", data)
+async def callback(message: aio_pika.IncomingMessage):
+    async with message.process():
+        data = json.loads(message.body)
+        print(" [x] Received →", data)
 
-    async def process():
         try:
             async with AsyncSessionLocal() as db:
                 await service.save_notification(
@@ -29,34 +24,26 @@ def callback(ch, method, properties, body):
             print("✅ Notification saved to DB")
 
         except Exception as e:
-            print("❌ ERROR while saving notification:", e)
-
-    asyncio.run(process())
-    ch.basic_ack(delivery_tag=method.delivery_tag)
+            print("❌ Error:", e)
 
 
-def start_worker():
-    credentials = pika.PlainCredentials(settings.RABBIT_USER, settings.RABBIT_PASSWORD)
-
-    connection = pika.BlockingConnection(
-        pika.ConnectionParameters(
-            host=settings.RABBIT_HOST,
-            port=settings.RABBIT_PORT,
-            credentials=credentials
-        )
+async def start_worker():
+    connection = await aio_pika.connect_robust(
+        host=settings.RABBIT_HOST,
+        port=settings.RABBIT_PORT,
+        login=settings.RABBIT_USER,
+        password=settings.RABBIT_PASSWORD
     )
 
-    channel = connection.channel()
-    channel.queue_declare(queue=settings.RABBIT_QUEUE, durable=True)
+    channel = await connection.channel()
+    queue = await channel.declare_queue(settings.RABBIT_QUEUE, durable=True)
 
     print(f" Waiting for messages in '{settings.RABBIT_QUEUE}' ...")
-    channel.basic_consume(
-        queue=settings.RABBIT_QUEUE,
-        on_message_callback=callback
-    )
 
-    channel.start_consuming()
+    await queue.consume(callback)
+
+    await asyncio.Future()  # keep alive
 
 
 if __name__ == "__main__":
-    start_worker()
+    asyncio.run(start_worker())

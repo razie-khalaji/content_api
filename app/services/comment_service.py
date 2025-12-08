@@ -32,7 +32,7 @@ class CommentService:
             "message": new_comment.text
         }
 
-        publish_message(json.dumps(payload))
+        await publish_message(json.dumps(payload))
 
         return new_comment
 
